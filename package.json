@@ -1,6 +1,6 @@
 {
   "name": "@devos-dsh/dsh-docwiki-memory",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "publishConfig": { "access": "public" },
   "repository": { "type": "git", "url": "git+https://github.com/alexey-marochkin/dsh-docwiki-memory.git" },
   "description": "Память агентов на базе DocWiki: единое пространство memory, очередь черновиков с проверкой секретов, личный слой USER.md/MEMORY.md, привязка проектов и опциональное локальное Git-зеркало.",

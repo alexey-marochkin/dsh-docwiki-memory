@@ -18,7 +18,7 @@ export const inject = ['connection'];
 export const ROUTE_PATH = '/api/docwiki-memory';
 
 const MAX_REQUEST_BYTES = 512 * 1024;
-const VERSION = '0.2.1';
+const VERSION = '0.2.2';
 
 function jsonResponse(body, status = 200) {
   return Response.json(body, {
