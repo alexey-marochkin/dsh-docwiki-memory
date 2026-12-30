@@ -59,10 +59,13 @@ window.__ModuleLoader__.load({
       // OAuth и общее MCP-подключение
       mcpSharedTitle: ['Общее MCP-подключение DocWiki', 'Shared DocWiki MCP connection'],
       mcpSharedHint: [
-        'Подключение «docwiki» настроено в профиле DSH и доступно всем чатам и агентам. Плагин управляет им как зависимостью.',
-        'The “docwiki” MCP server is configured at DSH profile level for all chats and agents. This plugin manages it as a dependency.',
+        'При первом входе плагин создаст подключение для всех чатов этого профиля DSH. Доступ подтверждается в DocWiki.',
+        'First sign-in creates a connection shared by all chats in this DSH profile. Approve access in DocWiki.',
       ],
-      oauthLogin: ['Войти в DocWiki (OAuth)', 'Sign in to DocWiki (OAuth)'],
+      oauthLogin: ['Войти в DocWiki', 'Sign in to DocWiki'],
+      oauthCreate: ['Подключить DocWiki', 'Connect DocWiki'],
+      oauthRemote: ['После входа DocWiki вернёт вас на локальный адрес сервера DSH. С телефона вход не завершится. Откройте DSH через локальный SSH-туннель на компьютере.', 'DocWiki redirects to the DSH server’s loopback address. Sign-in cannot finish on this phone. Open DSH over a local SSH tunnel on your computer.'],
+      oauthManual: ['Если вкладка не открылась, нажмите «Открыть страницу входа DocWiki».', 'If the tab did not open, select “Open DocWiki sign-in page”.'],
       oauthStarting: ['Запускаем OAuth…', 'Starting OAuth…'],
       oauthCancel: ['Отменить вход', 'Cancel sign-in'],
       oauthSignOut: ['Выйти из DocWiki', 'Sign out'],
@@ -72,7 +75,7 @@ window.__ModuleLoader__.load({
         'Approve access in the opened browser tab — connection status updates automatically.',
       ],
       oauthScopesLabel: ['Выданные права OAuth', 'Granted OAuth scopes'],
-      oauthStartedNotice: ['Открыта страница авторизации DocWiki.', 'DocWiki authorization page opened.'],
+      oauthStartedNotice: ['Запрошен вход в DocWiki.', 'DocWiki sign-in requested.'],
       oauthSignedOutNotice: ['Доступ к DocWiki отозван.', 'Signed out of DocWiki.'],
       mcpRestartBtn: ['Перезапустить MCP', 'Restart MCP'],
 
@@ -1045,6 +1048,16 @@ window.__ModuleLoader__.load({
       return out.replace(/-+/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 60);
     }
 
+    // Вкладку создаём в самом обработчике нажатия: мобильный браузер блокирует её после await.
+    const LoginContext = React.createContext(null);
+    function remoteCallback(url) {
+      try {
+        const redirect = new URL(url).searchParams.get('redirect_uri');
+        return redirect && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(redirect).hostname)
+          && new URL(redirect).origin !== window.location.origin;
+      } catch { return false; }
+    }
+
     /* ---------------- Переиспользуемый блок OAuth-управления общим MCP ---------------- */
     function McpOAuthCard({ snapshot, tr, lang, onMutation, requestConfirm, toast, compact = false }) {
       const mcp = snapshot.mcp;
@@ -1058,23 +1071,7 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState('');
       const [err, setErr] = useState('');
 
-      async function handleStartOAuth() {
-        setBusy('oauth');
-        setErr('');
-        try {
-          const res = await apiCall({ action: 'startMcpOAuth', serverName: cfg.connection.mcpServerName });
-          if (res.mcp) onMutation((prev) => ({ ...prev, mcp: res.mcp }));
-          const url = res.attempt?.authorizationUrl || res.mcp?.selected?.authorizationUrl;
-          if (url) {
-            try { window.open(url, '_blank', 'noopener,noreferrer'); } catch { /* noop */ }
-          }
-          toast('info', tr('oauthStartedNotice'));
-        } catch (e) {
-          setErr(e.message);
-        } finally {
-          setBusy('');
-        }
-      }
+      const login = React.useContext(LoginContext);
 
       async function handleCancelOAuth() {
         setBusy('cancel');
@@ -1143,10 +1140,13 @@ window.__ModuleLoader__.load({
 
         err && h('div', { className: 'dwm-alert', 'data-tone': 'err', role: 'alert' }, err),
 
+        !sel && h('p', { className: 'dwm-muted-p' }, tr('oauthCreate'), ' · ',
+          cfg.connection.activeTarget === 'stage' ? cfg.connection.stageUrl : cfg.connection.serverUrl),
+        authPhase === 'failed' && h('div', { role: 'alert', className: 'dwm-alert' }, sel.lastError || tr('mcpDisconnected')),
         authInFlight &&
           h('div', { className: 'dwm-alert', 'data-tone': 'info', role: 'status' },
             h('div', { className: 'dwm-stack-xs' },
-              h('span', null, tr('oauthWaitingHint')),
+              h('span', null, tr(remoteCallback(authUrl) ? 'oauthRemote' : authUrl ? 'oauthManual' : 'oauthStarting')),
               authUrl &&
                 h('a', {
                   href: authUrl,
@@ -1170,9 +1170,9 @@ window.__ModuleLoader__.load({
             h('button', {
               type: 'button',
               className: mcp?.ready ? 'dwm-btn dwm-btn-secondary' : 'dwm-btn dwm-btn-primary',
-              disabled: Boolean(busy) || !sel || !mcp?.canAuthorize,
-              onClick: handleStartOAuth,
-            }, h(Icon, { name: 'plug', size: 15 }), busy === 'oauth' ? tr('oauthStarting') : tr('oauthLogin')),
+              disabled: Boolean(busy) || login.busy || !mcp?.canAuthorize,
+              onClick: login.start,
+            }, h(Icon, { name: 'plug', size: 15 }), tr(login.busy ? 'oauthStarting' : sel ? 'oauthLogin' : 'oauthCreate')),
           authInFlight &&
             h('button', {
               type: 'button',
@@ -1922,6 +1922,7 @@ window.__ModuleLoader__.load({
 
     /* ---------------- Вкладка 2: Поиск по памяти DocWiki ---------------- */
     function SearchTab({ snapshot, tr, lang, onSelectTab, onCreateDraftFromPage, searchDraft }) {
+      const login = React.useContext(LoginContext);
       const cfg = snapshot.config;
       const mcpReady = Boolean(snapshot.mcp?.ready || snapshot.mcp?.grant?.configured);
       const spaceId = cfg.connection.spaceId || '';
@@ -2059,7 +2060,8 @@ window.__ModuleLoader__.load({
           h(Icon, { name: 'lock', size: 22 }),
           h('h2', { className: 'dwm-h2' }, tr('searchTitle')),
           h('p', { className: 'dwm-muted-p dwm-measure' }, tr('spaceNeedMcpHint')),
-          h('button', { type: 'button', className: 'dwm-btn dwm-btn-primary', onClick: () => onSelectTab('settings') }, tr('oauthLogin')),
+          h('button', { type: 'button', className: 'dwm-btn dwm-btn-primary', disabled: login.busy,
+            onClick: () => { onSelectTab('settings'); login.start(); } }, tr(snapshot.mcp?.selected ? 'oauthLogin' : 'oauthCreate')),
         );
       }
 
@@ -4486,14 +4488,20 @@ window.__ModuleLoader__.load({
         snapshot?.mcp?.selected?.authPhase &&
         ['starting', 'waiting-browser', 'exchanging', 'committing'].includes(snapshot.mcp.selected.authPhase),
       );
-      const openedAuthUrlRef = useRef('');
+      const popup = useRef(null);
+      const pendingLogin = useRef(null);
+      const closePopup = () => { popup.current?.close(); popup.current = null; };
+      useEffect(() => () => { pendingLogin.current?.abort(); closePopup(); }, []);
       useEffect(() => {
         const url = snapshot?.mcp?.selected?.authorizationUrl;
-        if (oauthInFlight && url && openedAuthUrlRef.current !== url) {
-          openedAuthUrlRef.current = url;
-          try { window.open(url, '_blank', 'noopener,noreferrer'); } catch { /* noop */ }
+        if (!oauthInFlight) { closePopup(); return; }
+        if (url && popup.current) {
+          try {
+            if (remoteCallback(url) || !/^https:\/\//i.test(url)) { closePopup(); return; }
+            popup.current.location.replace(url);
+            popup.current = null;
+          } catch { closePopup(); }
         }
-        if (!oauthInFlight) openedAuthUrlRef.current = '';
       }, [oauthInFlight, snapshot?.mcp?.selected?.authorizationUrl]);
 
       useEffect(() => {
@@ -4503,18 +4511,31 @@ window.__ModuleLoader__.load({
       }, [oauthInFlight, loadSnapshot]);
 
       const handleHeaderOAuth = useCallback(async () => {
-        if (!snapshot) return;
+        if (!snapshot || pendingLogin.current || oauthInFlight) return;
+        const controller = new AbortController();
+        pendingLogin.current = controller;
+        try {
+          popup.current = window.open('about:blank', '_blank');
+          if (popup.current) {
+            popup.current.opener = null;
+            popup.current.document.title = tr('oauthStarting');
+            popup.current.document.body.textContent = tr('oauthStarting');
+          }
+        } catch { closePopup(); }
         setBusyAction('oauth');
         try {
-          const res = await apiCall({ action: 'startMcpOAuth', serverName: snapshot.config.connection.mcpServerName });
+          const res = await apiCall({ action: 'startMcpOAuth', serverName: snapshot.config.connection.mcpServerName }, controller.signal);
+          if (!res.mcp?.selected?.authPhase || ['failed', 'cancelled', 'authorized'].includes(res.mcp.selected.authPhase)) closePopup();
           if (res.mcp) setSnapshot((prev) => (prev ? { ...prev, mcp: res.mcp } : prev));
           toast('info', tr('oauthStartedNotice'));
         } catch (err) {
-          toast('err', err.message);
+          closePopup();
+          if (!controller.signal.aborted) toast('err', err.message);
         } finally {
+          pendingLogin.current = null;
           setBusyAction('');
         }
-      }, [snapshot, tr, toast]);
+      }, [snapshot, tr, toast, oauthInFlight]);
 
       const switchTab = useCallback(
         (nextTab) => {
@@ -4652,7 +4673,8 @@ window.__ModuleLoader__.load({
         { id: 'settings', label: tr('tabSettings'), dirty: tab === 'settings' && hasDirty },
       ];
 
-      return h('div', { className: 'dwm-root' },
+      return h(LoginContext.Provider, { value: { start: handleHeaderOAuth, busy: busyAction === 'oauth' } },
+        h('div', { className: 'dwm-root' },
         h('div', { className: 'dwm-drag-band', 'data-window-drag': 'true', 'aria-hidden': 'true' }),
         h('div', { className: 'dwm-shell' },
           // Шапка панели
@@ -4679,13 +4701,13 @@ window.__ModuleLoader__.load({
               h('button', {
                 type: 'button',
                 className: 'dwm-btn dwm-btn-primary',
-                disabled: busyAction === 'probe' || busyAction === 'oauth',
+                disabled: busyAction === 'probe' || busyAction === 'oauth' || oauthInFlight,
                 onClick: snapshot.mcp?.ready ? handleQuickProbe : handleHeaderOAuth,
               },
                 h(Icon, { name: 'plug', size: 15 }),
                 snapshot.mcp?.ready
                   ? (busyAction === 'probe' ? tr('checkingConnection') : tr('checkConnection'))
-                  : (busyAction === 'oauth' ? tr('oauthStarting') : tr('oauthLogin')),
+                  : tr(busyAction === 'oauth' ? 'oauthStarting' : oauthInFlight ? 'mcpWaitingAuth' : snapshot.mcp?.selected ? 'oauthLogin' : 'oauthCreate'),
               ),
             ),
           ),
@@ -4861,6 +4883,8 @@ window.__ModuleLoader__.load({
           ),
         ),
 
+        tab !== 'settings' && tab !== 'overview' && oauthInFlight && remoteCallback(snapshot.mcp.selected.authorizationUrl) &&
+          h('div', { className: 'dwm-toast', 'data-tone': 'warn', role: 'alert' }, tr('oauthRemote')),
         // Уведомление-тост (role="status")
         toastMsg &&
           h('div', { className: 'dwm-toast', 'data-tone': toastMsg.tone, role: 'status', 'aria-live': 'polite' }, toastMsg.text),
@@ -4877,7 +4901,7 @@ window.__ModuleLoader__.load({
           onConfirm: () => confirmState?.onConfirm?.(),
           onCancel: () => setConfirmState(null),
         }),
-      );
+      ));
     }
 
     /* ---------------- Карточка в «Плагины» (plugins.bundle.config) и «Настройки» (settings.section) ---------------- */

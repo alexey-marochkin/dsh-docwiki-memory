@@ -98,6 +98,25 @@ export function readMcpSnapshot(ctx, targetName) {
   };
 }
 
+// Регистрируем только отсутствующее подключение из сохранённых настроек, не меняя чужие записи.
+function ensureDocwikiServer(manager, connection) {
+  const { mcpServerName: name, credentialKey, scopes } = connection;
+  const existing = manager.list().find(row => row.name.toLowerCase() === name.toLowerCase());
+  if (existing) {
+    if (existing.status?.state === 'disabled') throw new StoreError('Включите сервер в настройках MCP DSH.', 'MCP_DISABLED', 409);
+    return existing.name;
+  }
+  if (typeof manager.register !== 'function') throw new StoreError('DSH не поддерживает создание MCP.', 'MCP_UNAVAILABLE', 503);
+  const url = new URL(connection.activeTarget === 'stage' ? connection.stageUrl : connection.serverUrl);
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  if ((url.protocol !== 'https:' && !(local && url.protocol === 'http:')) || url.username || url.password || url.hash || url.search) {
+    throw new StoreError('Укажите HTTPS-адрес DocWiki MCP без реквизитов и параметров.', 'INVALID_MCP_URL', 400);
+  }
+  manager.register(name, { transport: 'streamable-http', url: url.href,
+    oauth: { credentialKey, ...(scopes?.length ? { scope: scopes.join(' ') } : {}) } });
+  return name;
+}
+
 /** Читает .docwiki.json из корня зарегистрированной рабочей области. */
 function readWorkspaceDocwikiJson(wsPath) {
   const filePath = join(wsPath, '.docwiki.json');
@@ -1182,8 +1201,10 @@ export function createApiHandler(ctx, store, hooks = {}, sharedActions = null) {
           if (!manager || typeof manager.startAuthorization !== 'function') {
             throw new StoreError('Служба OAuth в mcpManager недоступна в текущем профиле DSH.', 'MCP_UNAVAILABLE', 503);
           }
-          const attempt = await manager.startAuthorization(target);
-          return jsonResponse({ ok: true, attempt, mcp: await buildMcpState(cfg, target) });
+          if (target !== cfg.connection.mcpServerName) throw new StoreError('Обновите настройки подключения.', 'CONFLICT', 409);
+          const name = ensureDocwikiServer(manager, cfg.connection);
+          const attempt = await manager.startAuthorization(name);
+          return jsonResponse({ ok: true, attempt, mcp: await buildMcpState(cfg, name) });
         }
 
         case 'cancelMcpOAuth': {
@@ -1519,6 +1540,21 @@ export function apply(ctx, options = {}) {
   };
 
   if (typeof ctx.inject === 'function') {
+    // После перезапуска восстанавливаем только сервер с уже выданным грантом на тот же URL.
+    ctx.inject(['mcpManager', 'credentials'], (scope) => {
+      const connection = store.loadConfig().connection;
+      const url = connection.activeTarget === 'stage' ? connection.stageUrl : connection.serverUrl;
+      let disposed = false;
+      scope.effect(() => {
+        readGrantMetadata(scope, { serverName: connection.mcpServerName, credentialKey: connection.credentialKey, serverUrl: url })
+          .then(grant => {
+            if (!disposed && grant.configured && grant.serverUrl === url && grant.credentialKey === connection.credentialKey) {
+              ensureDocwikiServer(scope.mcpManager, connection);
+            }
+          }).catch(() => { /* При ручном подключении покажем причину ошибки. */ });
+        return () => { disposed = true; };
+      }, 'docwiki-memory: restore MCP');
+    });
     ctx.inject(['systemPrompt'], (sctx) => attachPrompt(sctx));
   } else if (getOptionalService(ctx, 'systemPrompt')) {
     attachPrompt(ctx);
