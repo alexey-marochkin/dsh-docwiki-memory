@@ -1,0 +1,3 @@
+- insert:
+    - id: docwiki-memory
+      name: '@devos-dsh/dsh-docwiki-memory'

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DocWiki Memory",
+    "description": "Engineering memory for DSH agents over DocWiki: auto-publication of validated knowledge (docwiki_memory_save), zero unprompted context bloat, chat message save action, search with formatted preview, and secret guard."
+  }
+}
