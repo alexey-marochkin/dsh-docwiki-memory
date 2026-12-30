@@ -350,7 +350,8 @@ window.__ModuleLoader__.load({
         'Stage 2: fast local lint & future search over a read-only Git clone while all writes stay on MCP drafts.',
       ],
       targetPresetLabel: ['Целевой стенд DocWiki', 'DocWiki target instance'],
-      targetProd: ['Production (docwiki.ru)', 'Production (docwiki.ru)'],
+      targetProd: ['Основной сервер', 'Primary server'],
+      enterEndpoint: ['Укажите MCP-адрес вашей организации, сохраните настройки и нажмите «Подключить DocWiki».', 'Enter your organization’s MCP URL, save settings, then select “Connect DocWiki”.'],
       targetStage: ['Local Stage (127.0.0.1:18991)', 'Local Stage (127.0.0.1:18991)'],
       targetCustom: ['Свой адрес', 'Custom URL'],
       serverUrlLabel: ['URL сервера DocWiki', 'DocWiki server URL'],
@@ -3953,6 +3954,18 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'dwm-btn dwm-btn-secondary dwm-btn-sm', onClick: onReload }, tr('reloadLatest')),
           ),
 
+        h('div', { className: 'dwm-field' },
+          h('label', { htmlFor: 'dwm-url' }, tr('serverUrlLabel')),
+          h('input', {
+            id: 'dwm-url', type: 'url', className: 'dwm-input dwm-mono',
+            placeholder: 'https://wiki.example.org/mcp', spellCheck: false, value: activeUrl,
+            onChange: (e) => {
+              const key = draft.connection.activeTarget === 'stage' ? 'stageUrl' : 'serverUrl';
+              updateNested('connection', { [key]: e.target.value });
+            },
+          }),
+          !snapshot.mcp?.selected && h('span', { className: 'dwm-muted-sm' }, tr('enterEndpoint')),
+        ),
         h('div', { className: 'dwm-two-col' },
           h(McpOAuthCard, { snapshot, tr, lang, onMutation, requestConfirm, toast }),
           h(SpaceSelectorCard, { snapshot, tr, lang, onMutation, toast }),
@@ -4181,31 +4194,13 @@ window.__ModuleLoader__.load({
                 value: draft.connection.activeTarget,
                 onChange: (e) => {
                   const v = e.target.value;
-                  updateNested('connection', {
-                    activeTarget: v,
-                    ...(v === 'production' ? { serverUrl: 'https://aicent.docwiki.ru/mcp' } : {}),
-                    ...(v === 'stage' ? { stageUrl: 'http://127.0.0.1:18991/mcp' } : {}),
-                  });
+                  updateNested('connection', { activeTarget: v });
                 },
               },
                 h('option', { value: 'production' }, tr('targetProd')),
                 h('option', { value: 'stage' }, tr('targetStage')),
                 h('option', { value: 'custom' }, tr('targetCustom')),
               ),
-            ),
-            h('div', { className: 'dwm-field' },
-              h('label', { htmlFor: 'dwm-url' }, tr('serverUrlLabel')),
-              h('input', {
-                id: 'dwm-url',
-                type: 'url',
-                className: 'dwm-input dwm-mono',
-                spellCheck: false,
-                value: activeUrl,
-                onChange: (e) => {
-                  const key = draft.connection.activeTarget === 'stage' ? 'stageUrl' : 'serverUrl';
-                  updateNested('connection', { [key]: e.target.value });
-                },
-              }),
             ),
           ),
 
@@ -4512,6 +4507,12 @@ window.__ModuleLoader__.load({
 
       const handleHeaderOAuth = useCallback(async () => {
         if (!snapshot || pendingLogin.current || oauthInFlight) return;
+        const c = snapshot.config.connection;
+        if (!snapshot.mcp?.selected && !(c.activeTarget === 'stage' ? c.stageUrl : c.serverUrl)) {
+          switchTab('settings');
+          toast('info', tr('enterEndpoint'));
+          return;
+        }
         const controller = new AbortController();
         pendingLogin.current = controller;
         try {
@@ -4535,7 +4536,7 @@ window.__ModuleLoader__.load({
           pendingLogin.current = null;
           setBusyAction('');
         }
-      }, [snapshot, tr, toast, oauthInFlight]);
+      }, [snapshot, tr, toast, oauthInFlight, tab]);
 
       const switchTab = useCallback(
         (nextTab) => {

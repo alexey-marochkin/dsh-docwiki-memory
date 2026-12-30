@@ -29,12 +29,21 @@ function fixture() {
 
 test('первый вход создаёт MCP до OAuth, повторный не дублирует запись', async () => {
   const { config, login, calls } = fixture();
+  config.connection.serverUrl = 'https://wiki.example.org/mcp';
   const response = await login();
   assert.equal(response.status, 200);
   assert.equal((await response.json()).mcp.selected.authPhase, 'starting');
   assert.equal((await login()).status, 200);
   assert.deepEqual(calls, [{ transport: 'streamable-http', url: config.connection.serverUrl,
     oauth: { credentialKey: 'mcp-client/docwiki', scope: config.connection.scopes.join(' ') } }, 'docwiki', 'docwiki']);
+});
+
+test('новая установка без адреса не создаёт MCP и не запускает OAuth', async () => {
+  const { config, login, calls } = fixture();
+  assert.equal(config.connection.serverUrl, '');
+  const result = await login();
+  assert.equal(result.status, 400);
+  assert.deepEqual(calls, []);
 });
 
 test('вход не изменяет существующий сервер и не включает отключённый', async () => {

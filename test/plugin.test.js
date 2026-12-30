@@ -154,7 +154,7 @@ test('API /api/docwiki-memory обрабатывает полный цикл: с
     assert.equal(snapRes.status, 200);
     const snap = await snapRes.json();
     assert.equal(snap.config.connection.spaceId, '');
-    assert.equal(snap.config.connection.serverUrl, 'https://aicent.docwiki.ru/mcp');
+    assert.equal(snap.config.connection.serverUrl, '');
     assert.equal(snap.mcp.ready, false);
     assert.equal(snap.workspaces.length, 1);
     assert.equal(snap.models.providers[0].id, 'local-qwen4');
@@ -256,7 +256,7 @@ test('docwiki-mcp клиент вызывает пространства, соз
     let searchStep = 0;
 
     const mockFetch = async (url, init) => {
-      assert.equal(url, 'https://aicent.docwiki.ru/mcp');
+      assert.equal(url, 'https://wiki.example.org/mcp');
       assert.equal(init.headers.Authorization, 'Bearer secret-access-token-123');
       const body = JSON.parse(init.body);
       const tool = body.params.name;
@@ -270,12 +270,12 @@ test('docwiki-mcp клиент вызывает пространства, соз
         });
 
       if (tool === 'wiki_list_spaces') {
-        return ok({ items: [{ id: 'docs', title: 'Документация', status: 'active', version: 2, organizationId: 'org-aicent' }], next: '' });
+        return ok({ items: [{ id: 'docs', title: 'Документация', status: 'active', version: 2, organizationId: 'org-example' }], next: '' });
       }
       if (tool === 'wiki_create_space') {
         return ok({
           space: { id: args.spaceId, title: args.title, status: 'active', version: 1, organizationId: args.organizationId || '' },
-          webUrl: `https://aicent.docwiki.ru/?space=${args.spaceId}`,
+          webUrl: `https://wiki.example.org/?space=${args.spaceId}`,
         });
       }
       if (tool === 'wiki_search_indexed') {
@@ -300,7 +300,7 @@ test('docwiki-mcp клиент вызывает пространства, соз
           revision: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
           pageVersion: 3,
           canEdit: true,
-          webUrl: 'https://aicent.docwiki.ru/?space=agent-memory&page=pg-node1',
+          webUrl: 'https://wiki.example.org/?space=agent-memory&page=pg-node1',
         });
       }
       if (tool === 'wiki_list_children') {
@@ -318,7 +318,7 @@ test('docwiki-mcp клиент вызывает пространства, соз
           pageId: 'pg-new',
           draftId: 'dr-42',
           revision: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
-          webUrl: 'https://aicent.docwiki.ru/?space=agent-memory&draft=dr-42',
+          webUrl: 'https://wiki.example.org/?space=agent-memory&draft=dr-42',
         });
       }
       if (tool === 'wiki_validate_draft') {
@@ -329,7 +329,7 @@ test('docwiki-mcp клиент вызывает пространства, соз
           spaceId: args.spaceId,
           pageId: 'pg-new',
           revision: 'cccccccccccccccccccccccccccccccccccccccc',
-          webUrl: 'https://aicent.docwiki.ru/?space=agent-memory&page=pg-new',
+          webUrl: 'https://wiki.example.org/?space=agent-memory&page=pg-new',
         });
       }
       throw new Error('Unexpected tool: ' + tool);
@@ -346,7 +346,7 @@ test('docwiki-mcp клиент вызывает пространства, соз
                     payload: {
                       version: 1,
                       type: 'mcp-oauth-grant',
-                      serverUrl: 'https://aicent.docwiki.ru/mcp',
+                      serverUrl: 'https://wiki.example.org/mcp',
                       issuer: 'https://docwiki.ru',
                       tokens: {
                         access_token: 'secret-access-token-123',
@@ -380,7 +380,7 @@ test('docwiki-mcp клиент вызывает пространства, соз
     const docwikiClient = createDocwikiClient(mockCtx, {
       serverName: 'docwiki',
       credentialKey: 'mcp-client/docwiki',
-      serverUrl: 'https://aicent.docwiki.ru/mcp',
+      serverUrl: 'https://wiki.example.org/mcp',
       fetch: mockFetch,
     });
     const handler = createApiHandler(mockCtx, store, { docwikiClient });
@@ -398,14 +398,14 @@ test('docwiki-mcp клиент вызывает пространства, соз
     assert.equal(spacesRes.status, 200);
     const spacesData = await spacesRes.json();
     assert.equal(spacesData.items.length, 1);
-    assert.deepEqual(spacesData.organizations, ['org-aicent']);
+    assert.deepEqual(spacesData.organizations, ['org-example']);
 
     // 2. Создание нового пространства и автовыбор
     const mkRes = await post({
       action: 'createDocwikiSpace',
       spaceId: 'agent-memory',
       title: 'Память агентов',
-      organizationId: 'org-aicent',
+      organizationId: 'org-example',
       selectAfterCreate: true,
     });
     assert.equal(mkRes.status, 200);
@@ -537,13 +537,13 @@ test('агентские инструменты docwiki_memory_* работаю�
             { status: 200, headers: { 'Content-Type': 'application/json' } },
           );
         }
-        return ok({ spaceId: args.spaceId, pageId: 'pg-100', draftId: 'dr-100', revision: 'rev-dr-1', webUrl: 'https://aicent.docwiki.ru/?page=pg-100' });
+        return ok({ spaceId: args.spaceId, pageId: 'pg-100', draftId: 'dr-100', revision: 'rev-dr-1', webUrl: 'https://wiki.example.org/?page=pg-100' });
       }
       if (name === 'wiki_validate_draft') {
         return ok({ issues: [], sourceChecked: true });
       }
       if (name === 'wiki_publish_draft') {
-        return ok({ spaceId: args.spaceId, pageId: 'pg-100', revision: 'rev-pub-1', webUrl: 'https://aicent.docwiki.ru/?page=pg-100' });
+        return ok({ spaceId: args.spaceId, pageId: 'pg-100', revision: 'rev-pub-1', webUrl: 'https://wiki.example.org/?page=pg-100' });
       }
       if (name === 'wiki_search_indexed') {
         return ok({ items: [{ id: 'pg-100', name: 'Тестовая заметка', snippet: 'Точный текст' }], total: 1, indexing: false, next: '' });
@@ -553,7 +553,7 @@ test('агентские инструменты docwiki_memory_* работаю�
         return ok({
           draft: { id: args.draftId, revision: 'dddddddddddddddddddddddddddddddddddddddd', text: '# Черновик' },
           spaceId: args.spaceId,
-          webUrl: `https://aicent.docwiki.ru/?space=${args.spaceId}&draft=${args.draftId}`,
+          webUrl: `https://wiki.example.org/?space=${args.spaceId}&draft=${args.draftId}`,
         });
       }
       if (name === 'wiki_discard_draft') {
@@ -577,7 +577,7 @@ test('агентские инструменты docwiki_memory_* работаю�
               kind: 'grant',
               payload: {
                 type: 'mcp-oauth-grant',
-                serverUrl: 'https://aicent.docwiki.ru/mcp',
+                serverUrl: 'https://wiki.example.org/mcp',
                 tokens: { access_token: 'tok-test', scope: 'wiki:read wiki:drafts wiki:publish wiki:spaces' },
                 expiresAt: Date.now() + 600_000,
               },
@@ -623,7 +623,7 @@ test('агентские инструменты docwiki_memory_* работаю�
       },
     };
 
-    const docwikiClient = createDocwikiClient(mockCtx, { serverUrl: 'https://aicent.docwiki.ru/mcp', fetch: mockFetch });
+    const docwikiClient = createDocwikiClient(mockCtx, { serverUrl: 'https://wiki.example.org/mcp', fetch: mockFetch });
     const actions = createMemoryActions(mockCtx, store, { docwikiClient });
     const disposers = registerMemoryTools(mockCtx, actions);
     assert.equal(disposers.length, 10);
@@ -860,7 +860,7 @@ test('docwiki_memory_save автоматически подбирает разд
           revision: 'rev-draft-1',
           title: name,
           textLength: text.length,
-          webUrl: `https://aicent.docwiki.ru/?space=${spaceId}&draft=1`,
+          webUrl: `https://wiki.example.org/?space=${spaceId}&draft=1`,
           validation: { issues: nextValidationIssues },
         };
       },
@@ -870,7 +870,7 @@ test('docwiki_memory_save автоматически подбирает разд
           spaceId,
           pageId: `pg-${publishedCalls.length}`,
           revision: 'rev-main-published',
-          webUrl: `https://aicent.docwiki.ru/?space=${spaceId}&page=pg-${publishedCalls.length}`,
+          webUrl: `https://wiki.example.org/?space=${spaceId}&page=pg-${publishedCalls.length}`,
         };
       },
     };

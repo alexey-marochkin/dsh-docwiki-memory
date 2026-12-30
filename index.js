@@ -107,7 +107,9 @@ function ensureDocwikiServer(manager, connection) {
     return existing.name;
   }
   if (typeof manager.register !== 'function') throw new StoreError('DSH не поддерживает создание MCP.', 'MCP_UNAVAILABLE', 503);
-  const url = new URL(connection.activeTarget === 'stage' ? connection.stageUrl : connection.serverUrl);
+  const endpoint = connection.activeTarget === 'stage' ? connection.stageUrl : connection.serverUrl;
+  if (!endpoint) throw new StoreError('Укажите адрес MCP вашей организации в настройках DocWiki.', 'MCP_URL_REQUIRED', 400);
+  const url = new URL(endpoint);
   const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
   if ((url.protocol !== 'https:' && !(local && url.protocol === 'http:')) || url.username || url.password || url.hash || url.search) {
     throw new StoreError('Укажите HTTPS-адрес DocWiki MCP без реквизитов и параметров.', 'INVALID_MCP_URL', 400);
